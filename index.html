@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>TSTS FSW-CH-Link v1.1</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@900&display=swap');
+        body { margin: 0; background: #000; color: #fff; font-family: 'Roboto Condensed', sans-serif; overflow: hidden; height: 100dvh; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+        
+        /* Car No Display */
+        #car_no_display { font-size: 15vw; color: #00ffff; text-shadow: 0 0 20px rgba(0,255,255,0.5); position: fixed; top: 8%; }
+        #status_label { font-size: 8vw; color: #ff9500; text-align: center; width: 90%; margin-top: 10px; }
+        #ch_display { font-size: 25vw; color: #ff3b30; margin: 5px 0; }
+        #gps_info { position: fixed; bottom: 120px; font-family: monospace; font-size: 3.5vw; color: #0f0; opacity: 0.7; text-align: center; }
+
+        /* Controls */
+        .controls { position: fixed; bottom: 30px; display: flex; gap: 15px; }
+        button { background: #333; color: #fff; border: 1px solid #666; padding: 12px 20px; font-size: 4vw; border-radius: 8px; }
+        #btn_test { background: #5856d6; border: none; }
+        #btn_settings { position: fixed; top: 20px; right: 20px; font-size: 6vw; background: none; border: none; color: #666; }
+
+        /* Modal (Restore) */
+        #settings_modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); z-index: 100; flex-direction: column; justify-content: center; align-items: center; }
+        #settings_modal input { font-size: 10vw; width: 60%; text-align: center; background: #222; color: #fff; border: 1px solid #444; margin-bottom: 20px; border-radius: 10px; }
+        #btn_close { background: #4cd964; font-size: 6vw; padding: 10px 40px; border: none; }
+    </style>
+</head>
+<body>
+
+    <button id="btn_settings">⚙</button>
+    <div id="car_no_display"># ---</div>
+    <div id="status_label">GPS READY</div>
+    <div id="ch_display">CH 1</div>
+    <div id="gps_info">LAT: --- / LNG: ---</div>
+
+    <div class="controls">
+        <button id="btn_test">DATA TEST (⊿)</button>
+        <button id="connect_ble_btn">BLE UNIT</button>
+    </div>
+
+    <div id="settings_modal">
+        <div style="font-size: 5vw; margin-bottom: 10px;">ENTER CAR No.</div>
+        <input type="number" id="input_car_no" placeholder="00">
+        <button id="btn_close">SAVE</button>
+    </div>
+
+    <script>
+    const GOOGLE_SHEET_URL = "https://script.google.com/macros/s/AKfycbxzx__6eeFTQjYpzW3orFiFvprezJLYwpNmYwGUisCVVIBvXhYOMab_ZrCN1iNXekmk/exec";
+    
+    // 座標リスト（提供いただいた手前シフト済み）
+    const ALL_GATES = [
+        { name: 'D1', p1: { lat: 35.375677, lng: 138.931816 }, p2: { lat: 35.375218, lng: 138.932299 }, ch: 2 },
+        { name: 'D2', p1: { lat: 35.374593, lng: 138.933741 }, p2: { lat: 35.374856, lng: 138.933274 }, ch: 2 },
+        { name: 'D3(S1)', p1: { lat: 35.372173, lng: 138.931360 }, p2: { lat: 35.372414, lng: 138.930925 }, ch: 3 },
+        { name: 'D4', p1: { lat: 35.370856, lng: 138.932036 }, p2: { lat: 35.370689, lng: 138.931253 }, ch: 3 },
+        { name: 'D5', p1: { lat: 35.369625, lng: 138.928486 }, p2: { lat: 35.369916, lng: 138.929145 }, ch: 4 },
+        { name: 'D6', p1: { lat: 35.369622, lng: 138.927726 }, p2: { lat: 35.369646, lng: 138.927174 }, ch: 4 },
+        { name: 'D7', p1: { lat: 35.367147, lng: 138.927824 }, p2: { lat: 35.367350, lng: 138.927108 }, ch: 5 },
+        { name: 'D8(S2)', p1: { lat: 35.364525, lng: 138.924453 }, p2: { lat: 35.364938, lng: 138.924085 }, ch: 5 },
+        { name: 'D9', p1: { lat: 35.365122, lng: 138.922274 }, p2: { lat: 35.365622, lng: 138.922656 }, ch: 6 },
+        { name: 'D10', p1: { lat: 35.366908, lng: 138.922254 }, p2: { lat: 35.366550, lng: 138.922542 }, ch: 6 },
+        { name: 'D11', p1: { lat: 35.367599, lng: 138.922089 }, p2: { lat: 35.367907, lng: 138.921642 }, ch: 7 },
+        { name: 'D12', p1: { lat: 35.368464, lng: 138.920946 }, p2: { lat: 35.368149, lng: 138.921334 }, ch: 7 }
+    ];
+
+    const CH_POINTS = [
+        { id: 2, lat: 35.372546, lng: 138.927719 },
+        { id: 3, lat: 35.373864, lng: 138.932583 },
+        { id: 4, lat: 35.369898, lng: 138.931673 },
+        { id: 5, lat: 35.369629, lng: 138.927501 },
+        { id: 6, lat: 35.365315, lng: 138.923663 },
+        { id: 7, lat: 35.367651, lng: 138.920220 }
+    ];
+
+    let currentCH = 1;
+    let lastLat = null, lastLng = null;
+
+    // --- Restore: Settings Persistence ---
+    window.onload = () => {
+        const saved = localStorage.getItem("TSTS_CAR");
+        if (saved) {
+            document.getElementById('car_no_display').innerText = "# " + saved;
+            document.getElementById('input_car_no').value = saved;
+        }
+    };
+    document.getElementById('btn_settings').onclick = () => document.getElementById('settings_modal').style.display = 'flex';
+    document.getElementById('btn_close').onclick = () => {
+        const num = document.getElementById('input_car_no').value;
+        localStorage.setItem("TSTS_CAR", num);
+        document.getElementById('car_no_display').innerText = "# " + num;
+        document.getElementById('settings_modal').style.display = 'none';
+    };
+
+    // --- Restore: Delta Test Simulation ---
+    document.getElementById('btn_test').onclick = async () => {
+        const status = document.getElementById('status_label');
+        const r = () => parseFloat((Math.random() * 1.5 - 0.5).toFixed(2)); // -0.5 to 1.0
+        
+        for (let i = 1; i <= 8; i++) {
+            const d = r();
+            status.innerText = `TEST ⊿: ${d > 0 ? "+" + d : d}`;
+            status.style.color = d > 0 ? "#ff3b30" : "#4cd964";
+            await updateChannel(i, "TEST");
+            await new Promise(res => setTimeout(res, 8000));
+        }
+        status.innerText = "TEST COMPLETE";
+        status.style.color = "#ff9500";
+    };
+
+    // --- Channel Update & GAS Sync ---
+    async function updateChannel(newCh, triggerType = "") {
+        // CH表示を即座に更新
+        currentCH = newCh;
+        document.getElementById('ch_display').innerText = "CH " + currentCH;
+        if(triggerType !== "TEST") document.getElementById('status_label').innerText = triggerType;
+
+        // GASへ送信 (M5は ch-1 を待っている)
+        const url = `${GOOGLE_SHEET_URL}?mode=write&ch=${newCh -1}`;
+        try {
+            fetch(url, { mode: 'no-cors' }); 
+            if (navigator.vibrate) navigator.vibrate(150);
+        } catch(e) { console.error(e); }
+    }
+
+    // --- Restore: Original Gate Logic ---
+    function checkGate(p1, p2, lat1, lng1, lat2, lng2) {
+        const d = (lng2 - lng1) * (p2.lat - p1.lat) - (lat2 - lat1) * (p2.lng - p1.lng);
+        if (d === 0) return false;
+        const u = ((p1.lat - lat1) * (p2.lng - p1.lng) - (p1.lng - lng1) * (p2.lat - p1.lat)) / d;
+        const v = ((p1.lat - lat1) * (lng2 - lng1) - (p1.lng - lng1) * (lat2 - lat1)) / d;
+        return (u >= 0 && u <= 1 && v >= 0 && v <= 1);
+    }
+
+    function getDist(lat1, lng1, lat2, lng2) {
+        return Math.sqrt(Math.pow(lat1 - lat2, 2) + Math.pow(lng1 - lng2, 2)) * 111320; 
+    }
+
+    // --- GPS Main ---
+    navigator.geolocation.watchPosition(pos => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        document.getElementById('gps_info').innerText = `LAT: ${lat.toFixed(6)} / LNG: ${lng.toFixed(6)}`;
+
+        if (lastLat !== null) {
+            ALL_GATES.forEach(gate => {
+                if (checkGate(gate.p1, gate.p2, lastLat, lastLng, lat, lng)) {
+                    updateChannel(gate.ch, "GATE: " + gate.name);
+                }
+            });
+            CH_POINTS.forEach(pt => {
+                const radius = (pt.id >= 2 && pt.id <= 4) ? 50 : 20;
+                if (getDist(lat, lng, pt.lat, pt.lng) < radius) {
+                    updateChannel(pt.id, "RADIUS");
+                }
+            });
+        }
+        lastLat = lat; lastLng = lng;
+    }, err => {}, { enableHighAccuracy: true });
+
+    </script>
+</body>
+</html>
